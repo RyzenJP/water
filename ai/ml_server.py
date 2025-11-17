@@ -27,30 +27,42 @@ def load_models():
     global classifier_model, score_regressor, models_loaded
     
     try:
+        # Get the directory where this script is located
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        print(f"[DEBUG] Loading models from directory: {script_dir}")
+        
         # Load potability classifier
-        classifier_path = os.path.join(os.path.dirname(__file__), 'potability_classifier.pkl')
-        if os.path.exists(classifier_path):
-            classifier_model = joblib.load(classifier_path)
-            print("Potability Classifier loaded successfully")
-        else:
-            print("❌ Potability Classifier not found")
+        classifier_path = os.path.join(script_dir, 'potability_classifier.pkl')
+        print(f"[DEBUG] Looking for classifier at: {classifier_path}")
+        
+        if not os.path.exists(classifier_path):
+            print(f"❌ Potability Classifier not found at: {classifier_path}")
+            print(f"[DEBUG] Current working directory: {os.getcwd()}")
+            print(f"[DEBUG] Files in directory: {os.listdir(script_dir) if os.path.exists(script_dir) else 'Directory not found'}")
             return False
+        
+        classifier_model = joblib.load(classifier_path)
+        print("✅ Potability Classifier loaded successfully")
         
         # Load score regressor
-        score_path = os.path.join(os.path.dirname(__file__), 'potability_score_regressor.pkl')
-        if os.path.exists(score_path):
-            score_regressor = joblib.load(score_path)
-            print("Score Regressor loaded successfully")
-        else:
-            print("❌ Score Regressor not found")
+        score_path = os.path.join(script_dir, 'potability_score_regressor.pkl')
+        print(f"[DEBUG] Looking for regressor at: {score_path}")
+        
+        if not os.path.exists(score_path):
+            print(f"❌ Score Regressor not found at: {score_path}")
             return False
         
+        score_regressor = joblib.load(score_path)
+        print("✅ Score Regressor loaded successfully")
+        
         models_loaded = True
-        print("All AI models loaded and ready!")
+        print("✅ All AI models loaded and ready!")
         return True
         
     except Exception as e:
-        print(f"Error loading models: {e}")
+        import traceback
+        print(f"❌ Error loading models: {e}")
+        print(f"[DEBUG] Traceback: {traceback.format_exc()}")
         return False
 
 # Load models when module is imported (for Heroku/gunicorn)
@@ -78,13 +90,14 @@ def prepare_features(tds_value, turbidity_value, temperature=25, ph_level=7.0):
     return features
 
 def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph_level=7.0):
-    """Get potability recommendation using trained models"""
+    """Get potability recommendation using trained models
     
-    if not models_loaded:
-        return {
-            'status': 'error',
-            'message': 'AI models not loaded. Please train models first.'
-        }
+    If models are not loaded, falls back to rule-based classification using WHO guidelines.
+    """
+    
+    # If models are not loaded, use rule-based classification (WHO guidelines)
+    # This ensures the API still works even if models fail to load
+    use_ml_models = models_loaded and classifier_model is not None and score_regressor is not None
     
     try:
         # WHO Guidelines (used for rule-based classification)
@@ -188,7 +201,9 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
             'ai_info': {
                 'model_version': '1.0',
                 'training_date': '2024-10-21',
-                'accuracy': '99.5%'
+                'accuracy': '99.5%',
+                'ml_models_loaded': use_ml_models,
+                'prediction_method': 'ML Models' if use_ml_models else 'Rule-based (WHO Guidelines)'
             }
         }
         
@@ -205,6 +220,7 @@ def home():
         'message': 'Water Potability AI Server',
         'status': 'running',
         'models_loaded': models_loaded,
+        'note': 'API works with or without ML models (uses rule-based fallback based on WHO guidelines)',
         'endpoints': {
             '/predict': 'GET/POST - Get potability recommendation',
             '/status': 'GET - Server status',
@@ -214,27 +230,72 @@ def home():
 
 @app.route('/predict', methods=['GET', 'POST'])
 def predict():
-    """Main prediction endpoint"""
+    """Main prediction endpoint
     
-    if request.method == 'GET':
-        # Get parameters from URL
-        tds_value = float(request.args.get('tds', 350))
-        turbidity_value = float(request.args.get('turbidity', 0.8))
-        temperature = float(request.args.get('temperature', 25))
-        ph_level = float(request.args.get('ph', 7.0))
+    Accepts parameters via:
+    - GET: Query parameters (?tds=350&turbidity=0.8&temperature=25&ph=7.0)
+    - POST: JSON body with keys: tds, turbidity, temperature, ph
+           (also accepts: tds_value, turbidity_value, ph_level for backward compatibility)
+    """
+    
+    try:
+        if request.method == 'GET':
+            # Get parameters from URL query string
+            # Support both short and full parameter names
+            tds_value = float(request.args.get('tds') or request.args.get('tds_value', 350))
+            turbidity_value = float(request.args.get('turbidity') or request.args.get('turbidity_value', 0.8))
+            temperature = float(request.args.get('temperature', 25))
+            ph_level = float(request.args.get('ph') or request.args.get('ph_level', 7.0))
+            
+        else:  # POST
+            # Get parameters from JSON body
+            # Support both naming conventions for backward compatibility
+            data = request.get_json() or {}
+            tds_value = float(data.get('tds') or data.get('tds_value', 350))
+            turbidity_value = float(data.get('turbidity') or data.get('turbidity_value', 0.8))
+            temperature = float(data.get('temperature', 25))
+            ph_level = float(data.get('ph') or data.get('ph_level', 7.0))
         
-    else:  # POST
-        # Get parameters from JSON body
-        data = request.get_json()
-        tds_value = float(data.get('tds_value', 350))
-        turbidity_value = float(data.get('turbidity_value', 0.8))
-        temperature = float(data.get('temperature', 25))
-        ph_level = float(data.get('ph_level', 7.0))
-    
-    # Get AI recommendation
-    result = get_potability_recommendation(tds_value, turbidity_value, temperature, ph_level)
-    
-    return jsonify(result)
+        # Validate parameter ranges (optional but recommended)
+        if tds_value < 0 or tds_value > 10000:
+            return jsonify({
+                'status': 'error',
+                'message': 'TDS value must be between 0 and 10000'
+            }), 400
+        
+        if turbidity_value < 0 or turbidity_value > 100:
+            return jsonify({
+                'status': 'error',
+                'message': 'Turbidity value must be between 0 and 100'
+            }), 400
+        
+        if temperature < -10 or temperature > 50:
+            return jsonify({
+                'status': 'error',
+                'message': 'Temperature must be between -10 and 50'
+            }), 400
+        
+        if ph_level < 0 or ph_level > 14:
+            return jsonify({
+                'status': 'error',
+                'message': 'pH level must be between 0 and 14'
+            }), 400
+        
+        # Get AI recommendation
+        result = get_potability_recommendation(tds_value, turbidity_value, temperature, ph_level)
+        
+        return jsonify(result)
+        
+    except ValueError as e:
+        return jsonify({
+            'status': 'error',
+            'message': f'Invalid parameter format: {str(e)}. All values must be numbers.'
+        }), 400
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': f'Prediction failed: {str(e)}'
+        }), 500
 
 @app.route('/status')
 def status():

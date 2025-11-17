@@ -10,14 +10,24 @@ header('Access-Control-Allow-Methods: GET, POST');
 header('Access-Control-Allow-Headers: Content-Type');
 
 // Python server configuration - AUTO-DETECTS localhost vs online
-// Auto-detect environment
-if ($_SERVER['HTTP_HOST'] === 'localhost' || strpos($_SERVER['HTTP_HOST'], '127.0.0.1') !== false) {
+// Priority: Environment variable > Auto-detect > Default
+
+// Check for environment variable first (for Heroku/production)
+if (isset($_ENV['PYTHON_ML_SERVER_URL']) && !empty($_ENV['PYTHON_ML_SERVER_URL'])) {
+    $python_server_url = $_ENV['PYTHON_ML_SERVER_URL'];
+} elseif (getenv('PYTHON_ML_SERVER_URL')) {
+    $python_server_url = getenv('PYTHON_ML_SERVER_URL');
+} elseif ($_SERVER['HTTP_HOST'] === 'localhost' || strpos($_SERVER['HTTP_HOST'], '127.0.0.1') !== false) {
     // Running on localhost - use local ML server
     $python_server_url = 'http://localhost:5000';
 } else {
-    // Running on online domain - update this to your school server endpoint
-    $python_server_url = 'https://your-school-endpoint.example.com';
+    // Running on online domain - update this to your Heroku endpoint
+    // Example: $python_server_url = 'https://your-app-name.herokuapp.com';
+    $python_server_url = 'https://endpoint-watersanity-4ea340547d1f.herokuapp.com';
 }
+
+// Remove trailing slash if present (prevents double slashes in URLs)
+$python_server_url = rtrim($python_server_url, '/');
 
 // Function to call Python server
 function callPythonServer($endpoint, $data = []) {
