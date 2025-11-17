@@ -53,6 +53,10 @@ def load_models():
         print(f"Error loading models: {e}")
         return False
 
+# Load models when module is imported (for Heroku/gunicorn)
+# This ensures models are loaded even when not running via __main__
+load_models()
+
 def prepare_features(tds_value, turbidity_value, temperature=25, ph_level=7.0):
     """Prepare features for ML prediction"""
     now = datetime.now()
@@ -264,18 +268,22 @@ if __name__ == '__main__':
     # Load models on startup
     if load_models():
         print("[SUCCESS] Models loaded from disk")
-        print("[SERVER] Water Potability AI Server started on port 5000")
+        
+        # Get port from environment variable (Heroku sets this) or default to 5000
+        port = int(os.environ.get('PORT', 5000))
+        
+        print(f"[SERVER] Water Potability AI Server started on port {port}")
         print("[INFO] Algorithm: Random Forest Classifier + Gradient Boosting Regressor")
         print("\nAvailable Endpoints:")
-        print("   GET  http://localhost:5000/status")
-        print("   GET  http://localhost:5000/predict?tds=350&turbidity=0.8")
-        print("   POST http://localhost:5000/predict")
-        print("   GET  http://localhost:5000/health")
-        print("   GET  http://localhost:5000/test")
+        print(f"   GET  http://localhost:{port}/status")
+        print(f"   GET  http://localhost:{port}/predict?tds=350&turbidity=0.8")
+        print(f"   POST http://localhost:{port}/predict")
+        print(f"   GET  http://localhost:{port}/health")
+        print(f"   GET  http://localhost:{port}/test")
         print("\n[INFO] Server running... Press Ctrl+C to stop")
         
         # Start Flask server
-        app.run(host='0.0.0.0', port=5000, debug=False)
+        app.run(host='0.0.0.0', port=port, debug=False)
     else:
         print("[ERROR] Failed to load models. Please train models first.")
         print("Run: python train_potability_recommendation.py")
