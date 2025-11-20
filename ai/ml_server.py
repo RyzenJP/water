@@ -102,24 +102,23 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
     try:
         # WHO Guidelines (used for rule-based classification)
         tds_limit = 500
-        turbidity_limit = 1.0
+        turbidity_warning_threshold = 5.0  # Warning at > 5, but potability affected
         
         # Calculate compliance
         tds_compliant = tds_value <= tds_limit
-        turbidity_compliant = turbidity_value <= turbidity_limit
+        turbidity_safe = turbidity_value <= turbidity_warning_threshold
         
-        # Use rule-based classification (more reliable than ML for small datasets)
-        # Only 2 categories: Potable or Not Potable
-        if tds_compliant and turbidity_compliant:
+        # Determine potability status
+        # Water is NOT potable if: TDS > 500 OR Turbidity > 5
+        if tds_compliant and turbidity_safe:
             potability_status = 'Potable'
         else:
             potability_status = 'Not Potable'
         
         # Calculate score based on WHO standards (0-100 scale)
-        # ANY WHO violation (TDS > 500 OR Turbidity > 1.0) should result in score < 70% (Not Potable)
         potability_score = 100.0
         
-        # TDS scoring (WHO limit: 500 ppm) - ANY violation deducts at least 35 points
+        # TDS scoring (limit: 500 ppm)
         if tds_value > 1200:
             potability_score -= 50  # Very high TDS (severe)
         elif tds_value > 900:
@@ -127,43 +126,41 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
         elif tds_value > 600:
             potability_score -= 40  # Moderately high
         elif tds_value > 500:
-            potability_score -= 35  # WHO violation (ensures score < 70%)
+            potability_score -= 35  # Violation (ensures score < 70%)
         
-        # Turbidity scoring (WHO limit: 1.0 NTU) - ANY violation deducts at least 35 points
+        # Turbidity scoring (warning threshold: 5.0 NTU)
         if turbidity_value > 50:
             potability_score -= 50  # Very high turbidity (severe)
         elif turbidity_value > 10:
             potability_score -= 45  # High turbidity
-        elif turbidity_value > 5:
-            potability_score -= 40  # Moderately high
-        elif turbidity_value > 1.0:
-            potability_score -= 35  # WHO violation (ensures score < 70%)
+        elif turbidity_value > 5.0:
+            potability_score -= 35  # Warning threshold violation
         
         # Ensure score is between 0 and 100
         potability_score = max(0.0, min(100.0, potability_score))
         
-        # Build recommendations based on all detected issues
+        # Build recommendations based on specific logic requirements
         issues = []
         actions = []
+        risk_level = 'Low'
         
-        # Check TDS issues (simplified: > 500 ppm = NOT potable)
+        # Logic A & B: Check TDS issues (> 500 = NOT potable)
         if tds_value > 500:
-            issues.append('Water is NOT potable. TDS exceeds WHO limit. Consider treatment like filtration or chemical disinfection.')
+            issues.append('Water is NOT potable. Consider treatment like filtration or chemical disinfection.')
             actions.append('TDS treatment required')
             risk_level = 'High'
         
-        # Check Turbidity issues (simplified: > 1.0 NTU = NOT potable)
+        # Logic C: Check Turbidity issues (> 5 = warning, makes water non-potable)
+        # Note: Turbidity 0.1-5 shows no warning, only value
+        # Turbidity > 5 shows warning and makes water non-potable
         if turbidity_value > 5.0:
             issues.append('High Turbidity: May contain pathogens, use sediment filters.')
             actions.append('Sediment filtration required')
             risk_level = 'High'
-        elif turbidity_value > 1.0:
-            issues.append('High Turbidity: May contain pathogens, use sediment filters.')
-            actions.append('Sediment filtration required')
-            risk_level = 'High'
         
-        # If no issues found, water is potable
+        # Determine final recommendation
         if not issues:
+            # Both TDS and Turbidity are safe
             risk_level = 'Low'
             recommendation = 'Water is POTABLE. No immediate action needed.'
             action_required = 'None'
@@ -185,8 +182,8 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
             'action_required': action_required,
             'who_compliance': {
                 'tds_compliant': tds_compliant,
-                'turbidity_compliant': turbidity_compliant,
-                'overall_compliant': tds_compliant and turbidity_compliant
+                'turbidity_compliant': turbidity_safe,
+                'overall_compliant': tds_compliant and turbidity_safe
             },
             'parameters': {
                 'tds_value': tds_value,
@@ -196,7 +193,7 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
             },
             'who_guidelines': {
                 'tds_limit': tds_limit,
-                'turbidity_limit': turbidity_limit
+                'turbidity_warning_threshold': turbidity_warning_threshold
             },
             'ai_info': {
                 'model_version': '1.0',
