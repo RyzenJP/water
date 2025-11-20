@@ -100,9 +100,23 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
     use_ml_models = models_loaded and classifier_model is not None and score_regressor is not None
     
     try:
-        # WHO Guidelines (used for rule-based classification)
+        # YOUR CUSTOM RULE-BASED LOGIC (Based on your requirements)
+        # 
+        # TDS Interpretation:
+        #   - 0-500: ✅ Potable
+        #   - > 500: 🔴 NOT potable
+        #
+        # Turbidity Interpretation:
+        #   - 0.1-5: ⚪ No warning (just show value)
+        #   - > 5: ⚠️ Warning (makes water non-potable)
+        #
+        # Combined Logic:
+        #   A. High TDS + Low Turbidity: Show only TDS warning
+        #   B. High TDS + High Turbidity: Show both warnings
+        #   C. Low TDS + High Turbidity: Show both warnings (turbidity makes it non-potable)
+        
         tds_limit = 500
-        turbidity_warning_threshold = 5.0  # Warning at > 5, but potability affected
+        turbidity_warning_threshold = 5.0
         
         # Calculate compliance
         tds_compliant = tds_value <= tds_limit
@@ -115,10 +129,10 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
         else:
             potability_status = 'Not Potable'
         
-        # Calculate score based on WHO standards (0-100 scale)
+        # Calculate score based on your requirements (0-100 scale)
         potability_score = 100.0
         
-        # TDS scoring (limit: 500 ppm)
+        # TDS scoring
         if tds_value > 1200:
             potability_score -= 50  # Very high TDS (severe)
         elif tds_value > 900:
@@ -128,7 +142,7 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
         elif tds_value > 500:
             potability_score -= 35  # Violation (ensures score < 70%)
         
-        # Turbidity scoring (warning threshold: 5.0 NTU)
+        # Turbidity scoring (only affects score if > 5)
         if turbidity_value > 50:
             potability_score -= 50  # Very high turbidity (severe)
         elif turbidity_value > 10:
@@ -139,32 +153,35 @@ def get_potability_recommendation(tds_value, turbidity_value, temperature=25, ph
         # Ensure score is between 0 and 100
         potability_score = max(0.0, min(100.0, potability_score))
         
-        # Build recommendations based on specific logic requirements
+        # Build recommendations based on YOUR EXACT LOGIC
         issues = []
         actions = []
         risk_level = 'Low'
         
-        # Logic A & B: Check TDS issues (> 500 = NOT potable)
+        # Logic A & B: TDS > 500 = NOT potable
+        # Always show this message if TDS > 500
         if tds_value > 500:
             issues.append('Water is NOT potable. Consider treatment like filtration or chemical disinfection.')
             actions.append('TDS treatment required')
             risk_level = 'High'
         
-        # Logic C: Check Turbidity issues (> 5 = warning, makes water non-potable)
-        # Note: Turbidity 0.1-5 shows no warning, only value
+        # Logic C: Turbidity > 5 = Warning (makes water non-potable)
+        # Note: Turbidity 0.1-5 shows NO warning, only the value
         # Turbidity > 5 shows warning and makes water non-potable
         if turbidity_value > 5.0:
             issues.append('High Turbidity: May contain pathogens, use sediment filters.')
             actions.append('Sediment filtration required')
             risk_level = 'High'
         
-        # Determine final recommendation
+        # Determine final recommendation based on your logic
         if not issues:
-            # Both TDS and Turbidity are safe
+            # Case: TDS 0-500 AND Turbidity 0.1-5
+            # Both are safe - Water is POTABLE
             risk_level = 'Low'
             recommendation = 'Water is POTABLE. No immediate action needed.'
             action_required = 'None'
         else:
+            # Cases A, B, or C: At least one issue found
             # Combine all issues - Water is NOT potable
             recommendation = ' '.join(issues)
             action_required = ', '.join(actions)
